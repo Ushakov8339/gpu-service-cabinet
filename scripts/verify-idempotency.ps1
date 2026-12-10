@@ -38,7 +38,7 @@ function Invoke-Create([string]$Payload, [string]$IdempotencyKey) {
     } else { $null }
     [pscustomobject]@{
         Статус = [int]$response.StatusCode
-        Replayed = $response.Headers['Idempotency-Replayed']
+        Replayed = ($response.Headers['Idempotency-Replayed'] -join '')
         Id = if ($response.StatusCode -eq 201) { $json.id } else { '' }
         Detail = if ($response.StatusCode -eq 201) { '' } else { $json.detail }
     }

@@ -45,8 +45,12 @@ function Invoke-Estimate([string]$Label) {
     $response = Invoke-WebRequest -WebSession $browser -Uri "$GatewayUrl/api/requests/$repairId/estimate" `
         -SkipHttpErrorCheck
     $watch.Stop()
+    $json = if ($response.RawContentStream) {
+        [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) | ConvertFrom-Json
+    } else { $null }
     [pscustomobject]@{
         Сценарий = $Label; Статус = [int]$response.StatusCode
+        Деградация = $json.degraded; Причина = $json.reason
         ВремяМс = $watch.ElapsedMilliseconds
     }
 }
@@ -63,7 +67,9 @@ $recovered = Invoke-Estimate 'После снятия задержки'
 
 $metricsText = [Text.Encoding]::UTF8.GetString(
     (Invoke-WebRequest -Uri "$ManagementUrl/actuator/prometheus").RawContentStream.ToArray())
-$metrics = @($metricsText -split "`n" | Where-Object { $_ -match '^gpu_billing_' })
+$metrics = @($metricsText -split "`n" | Where-Object {
+        $_ -match '^gpu_billing_(attempts_total\{result="(success|timeout)"|retries_total|operations_total|results_total)' -and $_ -notmatch ' 0\.0$'
+    })
 
 $normal, $degraded, $recovered | Format-Table -AutoSize
 'Метрики повторов gpu-service:'

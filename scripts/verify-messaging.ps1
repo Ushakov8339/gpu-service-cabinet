@@ -18,7 +18,11 @@ function Invoke-Sql([string]$Container, [string]$User, [string]$Database, [strin
 }
 function Wait-Until([scriptblock]$Condition, [int]$TimeoutSeconds, [string]$Failure) {
     for ($attempt = 0; $attempt -lt $TimeoutSeconds; $attempt++) {
-        if (& $Condition) { return }
+        try {
+            if (& $Condition) { return }
+        } catch {
+            # Брокер и management API поднимаются не мгновенно: 500/503 на прогреве - норма.
+        }
         Start-Sleep -Seconds 1
     }
     throw $Failure
