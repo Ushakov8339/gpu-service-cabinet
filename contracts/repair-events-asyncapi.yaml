@@ -1,0 +1,94 @@
+asyncapi: 3.0.0
+info:
+  title: События кабинета сервисного центра
+  version: 1.0.0
+  description: API издателя gpu-service. eventId сохраняется при повторной публикации.
+defaultContentType: application/json
+servers:
+  localRabbit:
+    host: localhost:5672
+    protocol: amqp
+channels:
+  repairRequestCreated:
+    address: repair.request.created.v1
+    servers:
+      - $ref: '#/servers/localRabbit'
+    bindings:
+      amqp:
+        is: routingKey
+        exchange:
+          name: gpu.events.v1
+          type: topic
+          durable: true
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+    messages:
+      created:
+        $ref: '#/components/messages/RepairRequestCreated'
+operations:
+  publishRepairRequestCreated:
+    action: send
+    channel:
+      $ref: '#/channels/repairRequestCreated'
+    messages:
+      - $ref: '#/channels/repairRequestCreated/messages/created'
+components:
+  messages:
+    RepairRequestCreated:
+      name: repair.request.created.v1
+      contentType: application/json
+      correlationId:
+        location: $message.payload#/requestId
+      payload:
+        $ref: '#/components/schemas/RepairRequestCreatedEnvelope'
+  schemas:
+    RepairRequestCreatedEnvelope:
+      type: object
+      additionalProperties: true
+      required: [eventId, eventType, eventVersion, occurredAt, subject, requestId, data]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+          const: repair.request.created.v1
+        eventVersion:
+          type: string
+          const: '1.0'
+        occurredAt:
+          type: string
+          format: date-time
+        subject:
+          type: string
+          maxLength: 240
+          pattern: '^repair/[0-9a-f-]{36}$'
+        requestId:
+          type: string
+          format: uuid
+        traceparent:
+          type: [string, 'null']
+          description: Исходный контекст HTTP-операции. Публикация имеет собственную трассу.
+        data:
+          type: object
+          additionalProperties: true
+          required: [repairId, clientName, gpuModel, issueDescription, priority, status, createdAt]
+          properties:
+            repairId:
+              type: string
+              format: uuid
+            clientName:
+              type: string
+            gpuModel:
+              type: string
+            issueDescription:
+              type: string
+            priority:
+              type: string
+              enum: [LOW, NORMAL, HIGH]
+            status:
+              type: string
+            createdAt:
+              type: string
+              format: date-time

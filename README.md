@@ -5,7 +5,9 @@
 service-to-service авторизация Keycloak + OAuth 2.0 Client Credentials + JWT (лаба 3),
 вход через шлюз Gateway/BFF с Token Relay (лаба 5), сквозная корреляция `X-Request-ID`
 и распределённая трассировка в Tempo (лаба 6), production-observability:
-Prometheus, Grafana, Loki, Alertmanager (лаба 7).
+Prometheus, Grafana, Loki, Alertmanager (лаба 7), тайм-ауты, повтор и идемпотентность (лаба 8),
+Circuit Breaker / Bulkhead / Rate Limiter с деградацией сметы (лаба 9) и надёжная
+доставка событий Outbox → RabbitMQ → Inbox с DLQ (лаба 10).
 
 ## Быстрый запуск для демонстрации (с нуля)
 
@@ -53,10 +55,14 @@ Invoke-WebRequest http://localhost:3100/ready    # Loki
 | Gateway (BFF), лаба 5 | `http://localhost:8088` | Keycloak: `client\|client`, `operator\|operator` |
 | Кабинет gpu-service | `http://localhost:8080` | — (Bearer за gateway) |
 | Сметы billing-service | `http://localhost:8083` | — (Bearer) |
-| Метрики /actuator/prometheus | `127.0.0.1:9088` (gateway), `9080` (gpu), `9083` (billing) | — |
-| Probes `/livez`, `/readyz` | на основных портах сервисов: 8088 (gateway), 8080 (gpu), 8083 (billing) | — |
+| Аудит audit-service | `http://localhost:8081` (HTTP без бизнес-API) | — |
+| Метрики /actuator/prometheus | `127.0.0.1:9088` (gateway), `9080` (gpu), `9083` (billing), `9081` (audit) | — |
+| Probes `/livez`, `/readyz` | на основных портах сервисов: 8088 (gateway), 8080 (gpu), 8083 (billing), 8081 (audit) | — |
 | Keycloak | `http://localhost:8085` (админка `/admin`) | `admin` / `admin-dev-only` |
-| PostgreSQL | `127.0.0.1:5433` (БД `gpu_service`) | `course` / `course-dev-only` |
+| PostgreSQL (gpu) | `127.0.0.1:5433` (БД `gpu_service`) | `course` / `course-dev-only` |
+| PostgreSQL (audit) | `127.0.0.1:5434` (БД `audit_service`) | `audit` / `audit-dev-only` |
+| RabbitMQ | `127.0.0.1:5672`, UI `http://localhost:15672` | `course` / `course-dev-only` |
+| Toxiproxy (лаба 8) | API `127.0.0.1:8474`, прокси billing `127.0.0.1:18083` | — |
 | Redis | `127.0.0.1:6379` (namespace `gpu:gateway:sessions`) | — |
 | Tempo | `http://localhost:3200` (API трейсов, Grafana source) | — |
 | OTel Collector | `127.0.0.1:4318` (OTLP HTTP) | — |
@@ -98,6 +104,7 @@ Invoke-WebRequest http://localhost:3100/ready    # Loki
 | GET | `/api/requests` | READER / EDITOR | Список заявок |
 | GET | `/api/requests/{id}` | READER / EDITOR | Заявка по id |
 | POST | `/api/requests` | EDITOR | Создание заявки (201) |
+| POST | `/api/requests/idempotent` | EDITOR | Создание по `Idempotency-Key` (UUID): повтор отдаёт тот же ответ, другое тело → 422 (лаба 8) |
 | PATCH | `/api/requests/{id}` | EDITOR | Обновление статуса/описания/приоритета |
 | GET | `/api/requests/{id}/estimate` | READER / EDITOR | Смета заявки (лаба 6; только в режиме gateway) |
 | GET | `/csrf` | authenticated | CSRF token (только session-auth) |
@@ -134,10 +141,14 @@ Billing service (порт 8083, Bearer, realm `gpu`):
 ## Проверка
 
 ```powershell
-.\mvnw.cmd test                      # 21 тест: gpu 7, billing 9, gateway 5 (Docker обязателен - Testcontainers)
-.\scripts\smoke-health.ps1           # 14 URL: probes сервисов, prometheus endpoints, Tempo/Loki/Grafana/Alertmanager
+.\mvnw.cmd test                      # 41 тест: gpu 25, billing 9, gateway 5, audit 2 (Docker обязателен - Testcontainers)
+.\scripts\smoke-health.ps1           # probes сервисов, prometheus endpoints, Tempo/Loki/Grafana/Alertmanager
 .\scripts\verify-tracing.ps1         # Status=OK, HttpSpans=5 (лаба 6)
 .\scripts\verify-observability.ps1   # дашборд, Loki, метрики, exemplars, алерт-эксперимент (лаба 7)
+.\scripts\verify-timeouts.ps1        # тайм-аут, повтор, восстановление + метрики (лаба 8)
+.\scripts\verify-idempotency.ps1     # повтор ключа, другое тело, счетчик заявок в БД (лаба 8)
+.\scripts\verify-resilience.ps1      # Circuit Breaker, Bulkhead, Rate Limiter, деградация (лаба 9)
+.\scripts\verify-messaging.ps1       # Outbox, доставка, дубликат, DLQ (лаба 10)
 ```
 
 Правила Prometheus проверяются независимо на синтетических рядах (promtool):
@@ -157,12 +168,14 @@ docker compose run --rm --no-deps -w /etc/prometheus --entrypoint promtool prome
 
 ```
 gpu-service-cabinet/
-├── pom.xml                  # parent (spring-cloud BOM 2025.1.2; модули: gpu-service, billing-service, gateway-service)
-├── compose.yaml             # 10 сервисов: postgres/keycloak/redis + otel-collector/tempo/grafana/prometheus/alertmanager/loki/alloy
+├── pom.xml                  # parent (spring-cloud BOM 2025.1.2; модули: events-contract, gpu, billing, gateway, audit)
+├── compose.yaml             # 13 сервисов: postgres/keycloak/redis/rabbitmq/audit-postgres/toxiproxy + наблюдаемость
 ├── .env.example             # DB_*, KC_*, GPU_*_CLIENT_SECRET
-├── report.md                # отчёт: лабы 2, 3, 5, 6, 7
+├── report.md                # внутренние заметки по лабам 2, 3, 5, 6, 7
+├── contracts/repair-events-asyncapi.yaml  # контракт события repair.request.created.v1 (лаба 10)
 ├── infra/
 │   ├── keycloak/gpu-realm.json          # realm gpu: роли reader/editor/service/operator, клиентов 4
+│   ├── toxiproxy/proxies.json           # прокси billing 18083 -> 8083 (лаба 8)
 │   ├── otel/otel-collector.yaml         # OTLP 4318 -> Tempo 4317
 │   ├── tempo/tempo.yaml                 # хранение трейсов (24h)
 │   ├── prometheus/prometheus.yml        # scrape 3 management-портов + rule_files + alertmanager
@@ -176,11 +189,13 @@ gpu-service-cabinet/
 │       ├── provisioning/dashboards/gpu.yaml
 │       └── dashboards/golden-signals.json      # uid gpu-golden-signals, 10 панелей
 ├── scripts/                 # demo-m2m, smoke-health, generate-traffic, get-service-token,
-│                            # set-diagnostic-mode, verify-tracing, verify-observability
-├── gpu-service/             # кабинет заявок (2 режима аутентификации, метрики, трейсинг, логи)
+│                            # set-diagnostic-mode, verify-tracing, verify-observability,
+│                            # set-network-fault, verify-timeouts, verify-idempotency,
+│                            # verify-resilience, verify-messaging
+├── events-contract/         # EventEnvelope, EventTypes, MessagingTopology (общий контракт)
+├── gpu-service/             # кабинет заявок (2 режима аутентификации, outbox, метрики, трейсинг)
 │   └── src/main/java/.../gpuservice/{api,config,domain,repository,service}
 ├── billing-service/         # сметы, DiagnosticMode, BillingEstimateService
-│   └── src/main/java/.../billing/{api,config,service}
-└── gateway-service/         # WebFlux шлюз BFF, Redis-сессии, /bff/*, RequestIdWebFilter
-    └── src/main/java/.../gateway
+├── gateway-service/         # WebFlux шлюз BFF, Redis-сессии, /bff/*, RequestIdWebFilter
+└── audit-service/           # потребитель событий: Inbox, audit_entries, DLQ, своя БД
 ```

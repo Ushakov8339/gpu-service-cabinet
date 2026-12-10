@@ -19,9 +19,11 @@ import java.util.UUID;
 @Service
 public class RepairRequestService {
     private final RepairRequestRepository repository;
+    private final RepairRequestEvents events;
 
-    public RepairRequestService(RepairRequestRepository repository) {
+    public RepairRequestService(RepairRequestRepository repository, RepairRequestEvents events) {
         this.repository = repository;
+        this.events = events;
     }
 
     @Transactional
@@ -34,6 +36,8 @@ public class RepairRequestService {
                 RepairPriority.valueOf(request.priority()),
                 Instant.now()
         ));
+        // Запись Outbox фиксируется в той же транзакции, что и заявка.
+        events.append(entity);
         return toResponse(entity);
     }
 

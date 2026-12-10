@@ -26,9 +26,11 @@
     </properties>
 
     <modules>
+        <module>events-contract</module>
         <module>gpu-service</module>
         <module>billing-service</module>
         <module>gateway-service</module>
+        <module>audit-service</module>
     </modules>
 
     <dependencyManagement>

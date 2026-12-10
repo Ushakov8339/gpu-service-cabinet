@@ -1,0 +1,8 @@
+[
+  {
+    "name": "billing",
+    "listen": "0.0.0.0:18083",
+    "upstream": "host.docker.internal:8083",
+    "enabled": true
+  }
+]

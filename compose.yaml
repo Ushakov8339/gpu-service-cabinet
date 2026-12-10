@@ -29,6 +29,15 @@ services:
       timeout: 3s
       retries: 20
 
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.13.0
+    command: ["-host=0.0.0.0", "-config=/etc/toxiproxy/proxies.json"]
+    ports:
+      - "127.0.0.1:8474:8474"
+      - "127.0.0.1:18083:18083"
+    volumes:
+      - ./infra/toxiproxy/proxies.json:/etc/toxiproxy/proxies.json:ro
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.3.2
     command: ["start-dev", "--import-realm", "--health-enabled=true"]
@@ -117,6 +126,38 @@ services:
     depends_on:
       - loki
 
+  rabbitmq:
+    image: rabbitmq:4.3.6-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: course
+      RABBITMQ_DEFAULT_PASS: course-dev-only
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "su-exec", "rabbitmq", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  audit-postgres:
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_USER: audit
+      POSTGRES_PASSWORD: audit-dev-only
+      POSTGRES_DB: audit_service
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - audit-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U audit -d audit_service"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   postgres-data:
   redis-data:
@@ -126,3 +167,5 @@ volumes:
   alertmanager-data:
   loki-data:
   alloy-data:
+  rabbitmq-data:
+  audit-postgres-data:

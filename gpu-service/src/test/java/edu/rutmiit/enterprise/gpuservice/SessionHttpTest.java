@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "management.server.port=0")
+        properties = {"management.server.port=0", "app.outbox.enabled=false"})
 @ActiveProfiles("session-auth")
 @Testcontainers(disabledWithoutDocker = true)
 class SessionHttpTest {

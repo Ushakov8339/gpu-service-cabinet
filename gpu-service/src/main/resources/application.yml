@@ -11,6 +11,17 @@ server:
 spring:
   application:
     name: gpu-service
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:course}
+    password: ${RABBITMQ_PASSWORD:course-dev-only}
+    connection-timeout: 1s
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+      observation-enabled: true
   security:
     oauth2:
       resourceserver:
@@ -44,6 +55,39 @@ spring:
 app:
   billing:
     base-url: ${BILLING_URL:http://localhost:8083}
+    connect-timeout: 500ms
+    read-timeout: 1500ms
+    budget: 5s
+    reserve: 300ms
+    max-attempts: 2
+    initial-wait: 150ms
+    max-wait: 1s
+    jitter: 0.5
+  idempotency:
+    cleanup-delay: 3600000
+  resilience:
+    window-size: 10
+    minimum-calls: 5
+    failure-threshold: 50
+    open-wait: 10s
+    half-open-calls: 2
+    max-concurrent-calls: 4
+    limit-for-period: 10
+    limit-refresh-period: 1s
+  outbox:
+    enabled: true
+    fixed-delay: 1000
+
+---
+# Демонстрация сетевого сбоя (лаба 8): трафик в billing идет через Toxiproxy.
+spring:
+  config:
+    activate:
+      on-profile: network-fault
+
+app:
+  billing:
+    base-url: ${BILLING_URL:http://localhost:18083}
 
 management:
   server:
