@@ -1,0 +1,203 @@
+{
+  "realm": "gpu",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "accessTokenLifespan": 300,
+  "roles": {
+    "realm": [
+      {
+        "name": "reader"
+      },
+      {
+        "name": "editor"
+      },
+      {
+        "name": "service"
+      },
+      {
+        "name": "operator"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "gpu-bff",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "gpu-bff-secret",
+      "publicClient": false,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": ["http://localhost:8088/login/oauth2/code/keycloak", "http://localhost:18088/login/oauth2/code/keycloak"],
+      "webOrigins": ["http://localhost:8088", "http://localhost:18088"],
+      "defaultClientScopes": ["web-origins", "profile", "roles", "email"],
+      "protocolMappers": [
+        {
+          "name": "aud-gpu",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "gpu-service",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "gpu-billing-client",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "gpu-billing-secret",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "roles"
+      ],
+      "protocolMappers": [
+        {
+          "name": "api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "billing-service",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "gpu-ops-client",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "gpu-ops-secret",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "roles"
+      ],
+      "protocolMappers": [
+        {
+          "name": "api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "billing-service",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "gpu-other-client",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "gpu-other-secret",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "roles"
+      ],
+      "protocolMappers": [
+        {
+          "name": "api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "other-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "scopeMappings": [
+    {
+      "client": "gpu-bff",
+      "roles": ["reader", "editor"]
+    },
+    {
+      "client": "gpu-billing-client",
+      "roles": [
+        "service"
+      ]
+    },
+    {
+      "client": "gpu-ops-client",
+      "roles": [
+        "operator"
+      ]
+    },
+    {
+      "client": "gpu-other-client",
+      "roles": [
+        "service"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "client",
+      "firstName": "GPU",
+      "lastName": "Client",
+      "enabled": true,
+      "email": "client@example.test",
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "client", "temporary": false}],
+      "realmRoles": ["reader"]
+    },
+    {
+      "username": "operator",
+      "firstName": "GPU",
+      "lastName": "Operator",
+      "enabled": true,
+      "email": "operator@example.test",
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "operator", "temporary": false}],
+      "realmRoles": ["reader", "editor"]
+    },
+    {
+      "username": "service-account-gpu-billing-client",
+      "enabled": true,
+      "serviceAccountClientId": "gpu-billing-client",
+      "realmRoles": [
+        "service"
+      ]
+    },
+    {
+      "username": "service-account-gpu-ops-client",
+      "enabled": true,
+      "serviceAccountClientId": "gpu-ops-client",
+      "realmRoles": [
+        "operator"
+      ]
+    },
+    {
+      "username": "service-account-gpu-other-client",
+      "enabled": true,
+      "serviceAccountClientId": "gpu-other-client",
+      "realmRoles": [
+        "service"
+      ]
+    }
+  ]
+}

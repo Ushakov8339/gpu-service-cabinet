@@ -1,0 +1,102 @@
+server:
+  port: ${SERVER_PORT:8080}
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: ${SESSION_COOKIE_SECURE:false}
+
+spring:
+  application:
+    name: gpu-service
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${OIDC_ISSUER:http://localhost:8085/realms/gpu}
+          audiences: gpu-service
+      client:
+        provider:
+          keycloak:
+            token-uri: ${OIDC_TOKEN_URI:http://localhost:8085/realms/gpu/protocol/openid-connect/token}
+        registration:
+          billing:
+            provider: keycloak
+            client-id: ${SERVICE_CLIENT_ID:gpu-billing-client}
+            client-secret: ${SERVICE_CLIENT_SECRET:gpu-billing-secret}
+            authorization-grant-type: client_credentials
+  datasource:
+    url: ${GPU_DB_URL:jdbc:postgresql://localhost:5433/gpu_service}
+    username: ${DB_USER:course}
+    password: ${DB_PASSWORD:course-dev-only}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 1000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+
+app:
+  billing:
+    base-url: ${BILLING_URL:http://localhost:8083}
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:9080}
+    address: ${MANAGEMENT_ADDRESS:127.0.0.1}
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      slo:
+        http.server.requests: 100ms,300ms,500ms,1s,2s
+      minimum-expected-value:
+        http.server.requests: 1ms
+      maximum-expected-value:
+        http.server.requests: 3s
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+        add-additional-paths: true
+      group:
+        readiness:
+          include: readinessState,db
+  observations:
+    enable:
+      spring.security: false
+  tracing:
+    propagation:
+      type: w3c
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+  opentelemetry:
+    resource-attributes:
+      deployment.environment.name: local
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+
+logging:
+  structured:
+    format:
+      file: ecs
+  file:
+    name: ${LOG_DIR:../runtime-logs}/gpu-service.log
+  include-application-name: false
+  pattern:
+    correlation: "[${spring.application.name:},trace_id=%X{traceId:-},span_id=%X{spanId:-},request_id=%X{requestId:-}] "

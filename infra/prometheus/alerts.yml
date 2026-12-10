@@ -1,0 +1,38 @@
+groups:
+  - name: gpu-billing
+    rules:
+      - record: gpu:billing_requests:rate1m
+        expr: sum(rate(http_server_requests_seconds_count{job="billing-service",method="GET",uri="/internal/repairs/{repairId}/estimate",status=~"2..|5.."}[1m]))
+      - record: gpu:billing_errors:rate1m
+        expr: sum(rate(http_server_requests_seconds_count{job="billing-service",method="GET",uri="/internal/repairs/{repairId}/estimate",status=~"5.."}[1m])) or (0 * gpu:billing_requests:rate1m)
+      - record: gpu:billing_error_ratio:rate1m
+        expr: gpu:billing_errors:rate1m / gpu:billing_requests:rate1m
+      - record: gpu:billing_requests:increase1m
+        expr: sum(increase(http_server_requests_seconds_count{job="billing-service",method="GET",uri="/internal/repairs/{repairId}/estimate",status=~"2..|5.."}[1m]))
+      - record: gpu:billing_good_ratio:rate5m
+        expr: |
+          (sum(rate(http_server_requests_seconds_bucket{job="billing-service",method="GET",uri="/internal/repairs/{repairId}/estimate",status="200",le="0.5"}[5m]))
+          or (0 * sum(rate(http_server_requests_seconds_count{job="billing-service",method="GET",uri="/internal/repairs/{repairId}/estimate",status=~"2..|5.."}[5m]))))
+          / sum(rate(http_server_requests_seconds_count{job="billing-service",method="GET",uri="/internal/repairs/{repairId}/estimate",status=~"2..|5.."}[5m]))
+      - alert: GpuBillingHighErrorRatio
+        expr: gpu:billing_error_ratio:rate1m > 0.2 and gpu:billing_requests:increase1m >= 10
+        for: 20s
+        labels:
+          job: billing-service
+          severity: warning
+          team: gpu
+        annotations:
+          summary: "Доля 5xx смет выше 20 процентов"
+          description: "Учебное правило: окно 1 минута, не менее 10 запросов, выдержка 20 секунд."
+          dashboard_url: "http://localhost:3000/d/gpu-golden-signals"
+          runbook_url: "http://localhost:3000/d/gpu-golden-signals?viewPanel=9"
+      - alert: GpuScrapeTargetDown
+        expr: up{job=~"gateway-service|gpu-service|billing-service"} == 0
+        for: 30s
+        labels:
+          severity: warning
+          team: gpu
+        annotations:
+          summary: "Prometheus не получает метрики {{ $labels.job }}"
+          dashboard_url: "http://localhost:3000/d/gpu-golden-signals"
+          runbook_url: "http://localhost:3000/d/gpu-golden-signals?viewPanel=9"
