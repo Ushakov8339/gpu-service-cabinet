@@ -48,6 +48,33 @@ Invoke-WebRequest http://localhost:3100/ready    # Loki
 # вход http://localhost:8080/login (client/client, operator/operator)
 ```
 
+### Все приложения в контейнерах (одна команда, без Maven на хосте)
+
+Spring Boot сервисы тоже собираются и запускаются через compose — общий multi-stage
+`infra/docker/Dockerfile.service` (модуль задаётся `build.args.SERVICE`), образы
+`gpu-service-cabinet-<сервис>:latest`:
+
+```powershell
+docker compose up -d --build      # весь проект: 18 контейнеров
+docker compose up -d --build gpu-service billing-service gateway-service audit-service
+```
+
+- В контейнерах переменные окружения переопределяют дефолты `localhost` на имена сервисов
+  compose: `GPU_DB_URL=jdbc:postgresql://postgres:5432/gpu_service`, `RABBITMQ_HOST=rabbitmq`,
+  `REDIS_HOST=redis`, `BILLING_URL=http://billing-service:8083`, `GPU_URL=http://gpu-service:8080`,
+  `AUDIT_DB_URL=jdbc:postgresql://audit-postgres:5432/audit_service`,
+  `OTEL_TRACES_ENDPOINT=http://otel-collector:4318/v1/traces`, `MANAGEMENT_ADDRESS=0.0.0.0`,
+  `LOG_DIR=/logs` (логи пишутся в тот же `./runtime-logs`, их читает Alloy).
+- Keycloak: `KC_HOSTNAME=http://host.docker.internal:8085` — issuer в токенах и ссылки Keycloak
+  доступны и браузеру на хосте, и контейнерам (внутри контейнера `localhost` — это сам контейнер).
+  Вход через gateway по-прежнему `http://localhost:8088`, админка —
+  `http://host.docker.internal:8085/admin`. Healthcheck Keycloak — `/health/ready` (порт 9000).
+- Healthcheck приложений — `wget .../livez`; `depends_on: condition: service_healthy`
+  (сервисы стартуют, когда уже готовы БД, RabbitMQ, Keycloak).
+- Prometheus скрейпит метрики по именам сервисов: `gateway-service:9088`, `gpu-service:9080`,
+  `billing-service:9083`; management-порты также опубликованы на 127.0.0.1 (9080/9083/9088/9081).
+- Запуск через Maven/IDE (инструкция выше) остаётся рабочим вариантом для отладки.
+
 ### Порты и URL
 
 | Компонент | Адрес | Логин |
@@ -58,7 +85,7 @@ Invoke-WebRequest http://localhost:3100/ready    # Loki
 | Аудит audit-service | `http://localhost:8081` (HTTP без бизнес-API) | — |
 | Метрики /actuator/prometheus | `127.0.0.1:9088` (gateway), `9080` (gpu), `9083` (billing), `9081` (audit) | — |
 | Probes `/livez`, `/readyz` | на основных портах сервисов: 8088 (gateway), 8080 (gpu), 8083 (billing), 8081 (audit) | — |
-| Keycloak | `http://localhost:8085` (админка `/admin`) | `admin` / `admin-dev-only` |
+| Keycloak | `http://host.docker.internal:8085` (issuer; админка `/admin`) | `admin` / `admin-dev-only` |
 | PostgreSQL (gpu) | `127.0.0.1:5433` (БД `gpu_service`) | `course` / `course-dev-only` |
 | PostgreSQL (audit) | `127.0.0.1:5434` (БД `audit_service`) | `audit` / `audit-dev-only` |
 | RabbitMQ | `127.0.0.1:5672`, UI `http://localhost:15672` | `course` / `course-dev-only` |
@@ -213,7 +240,8 @@ docker compose run --rm --no-deps -w /etc/prometheus --entrypoint promtool prome
 ```
 gpu-service-cabinet/
 ├── pom.xml                  # parent (spring-cloud BOM 2025.1.2; модули: events-contract, gpu, billing, gateway, audit)
-├── compose.yaml             # 14 сервисов: postgres/keycloak/redis/rabbitmq/audit-postgres/toxiproxy + наблюдаемость + jenkins
+├── compose.yaml             # 18 сервисов: 6 инфраструктура + 7 наблюдаемость + 4 приложения + jenkins
+├── .dockerignore            # исключения контекста сборки приложений (.git, target, runtime-logs, .idea)
 ├── .env.example             # DB_*, KC_*, GPU_*_CLIENT_SECRET
 ├── report.md                # внутренние заметки по лабам 2, 3, 5, 6, 7
 ├── contracts/repair-events-asyncapi.yaml  # контракт события repair.request.created.v1 (лаба 10)
@@ -222,12 +250,14 @@ gpu-service-cabinet/
 │   ├── toxiproxy/proxies.json           # прокси billing 18083 -> 8083 (лаба 8)
 │   ├── otel/otel-collector.yaml         # OTLP 4318 -> Tempo 4317
 │   ├── tempo/tempo.yaml                 # хранение трейсов (24h)
-│   ├── prometheus/prometheus.yml        # scrape 3 management-портов + rule_files + alertmanager
+│   ├── prometheus/prometheus.yml        # scrape management-портов сервисов (по именам compose) + rule_files + alertmanager
 │   ├── prometheus/alerts.yml            # recording gpu:* + alert GpuBillingHighErrorRatio/GpuScrapeTargetDown
 │   ├── prometheus/rules-test.yml        # promtool-тесты правил
 │   ├── alertmanager/alertmanager.yml    # локальный приём алертов
 │   ├── loki/loki.yaml
 │   ├── alloy/config.alloy              # runtime-logs -> Loki (job gpu-apps)
+│   ├── docker/Dockerfile.service        # общий multi-stage Dockerfile приложений (ARG SERVICE)
+│   ├── jenkins/                         # образ Jenkins: Dockerfile, plugins.txt, init.groovy.d/
 │   └── grafana/
 │       ├── provisioning/datasources/gpu.yaml   # Prometheus/Tempo/Loki + cross-links (exemplars, trace-links)
 │       ├── provisioning/dashboards/gpu.yaml
