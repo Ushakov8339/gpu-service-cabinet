@@ -70,6 +70,7 @@ Invoke-WebRequest http://localhost:3100/ready    # Loki
 | Alertmanager | `http://localhost:9093` | — |
 | Loki | `http://localhost:3100` (job `gpu-apps`) | — |
 | Grafana | `http://localhost:3000` | `admin` / `admin-dev-only` |
+| Jenkins (CI) | `http://localhost:8089` | без логина (мастер настройки отключён) |
 
 Единственный маршрут gateway — белый список `Path=/api/requests,/api/requests/**` →
 `http://localhost:8080` с `TokenRelay=`. Служебные пути downstream (`/internal/**`) наружу не публикуются.
@@ -138,6 +139,49 @@ Billing service (порт 8083, Bearer, realm `gpu`):
 `client_credentials` (`gpu-billing-client`, aud `billing-service`, роль `service`).
 Сквозная проверка: `.\scripts\verify-tracing.ps1`.
 
+## Jenkins: CI-pipeline (зачёт по контейнерам)
+
+В compose добавлен сервис `jenkins` — веб-интерфейс `http://localhost:8089`.
+При первом запуске `docker compose up -d jenkins` (или `--build`) Docker собирает образ из
+`infra/jenkins/Dockerfile`: Jenkins LTS + JDK 21 + Maven + Docker CLI/Compose + плагины
+(`workflow-aggregator`, `git`, `junit`).
+
+Что происходит при старте контейнера Jenkins:
+
+1. При каждом старте Jenkins выполняются init-скрипты из `infra/jenkins/init.groovy.d/`:
+   - `01-provision-job.groovy` — создаёт job `gpu-service-cabinet` («Pipeline script from SCM»,
+     репозиторий `file:///workspace` = примонтированный каталог проекта, ветка `master`);
+   - `02-startup-build.groovy` — через 30 с после старта ставит сборку job'а в очередь:
+     **перезапуск Jenkins (`docker compose restart jenkins` или повторный `up`) автоматически
+     пересобирает проект** (в истории сборок — причина «Started by timer»).
+2. Pipeline описан в `Jenkinsfile` в корне репозитория:
+   `Checkout → Build (Maven) → Test → Archive`. Триггер `pollSCM('* * * * *')` — Jenkins раз в
+   минуту сам опрашивает git и запускает сборку при новом коммите (вебхуки не используются).
+3. Артефакты сборки — `**/target/*.jar` (5 jar'ов) и отчёт JUnit — видны в UI сборки.
+
+Как это устроено:
+
+- `./:/workspace:ro` — исходники и локальный git-репозиторий проекта (источник для SCM-Job'а);
+  чтобы Jenkins увидел изменение, коммит должен быть в ветке `master`.
+- `/var/run/docker.sock:/var/run/docker.sock` + `group_add: ["0"]` — Docker-out-of-Docker:
+  сокет демона Docker принадлежит `root:root` (0660), поэтому пользователь `jenkins` добавлен
+  в группу root (gid 0) и может управлять Docker с хоста. Нужно тестам (Testcontainers
+  поднимает PostgreSQL) и позволяет из pipeline вызывать `docker build`/`docker compose`.
+- `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal` — Testcontainers из контейнера Jenkins
+  обращается к опубликованным портам тестовых контейнеров через хост.
+- `jenkins-data:/var/jenkins_home` — job'ы, история сборок и кэш Maven (`~/.m2`) переживают
+  перезапуски; `docker compose down -v` сбрасывает.
+- `JAVA_OPTS=...ALLOW_LOCAL_CHECKOUT=true` — git-плагин по умолчанию запрещает checkout из
+  локальных `file://`-репозиториев; флаг разрешает (учебный стенд без GitHub).
+- `restart: unless-stopped` — упавший контейнер поднимается сам, и pipeline снова пересобирает проект.
+
+Проверка без UI:
+
+```powershell
+Invoke-RestMethod http://localhost:8089/job/gpu-service-cabinet/lastBuild/api/json?tree=number,result
+docker compose restart jenkins   # ~30 c — и в Jenkins стартует новая сборка
+```
+
 ## Проверка
 
 ```powershell
@@ -169,7 +213,7 @@ docker compose run --rm --no-deps -w /etc/prometheus --entrypoint promtool prome
 ```
 gpu-service-cabinet/
 ├── pom.xml                  # parent (spring-cloud BOM 2025.1.2; модули: events-contract, gpu, billing, gateway, audit)
-├── compose.yaml             # 13 сервисов: postgres/keycloak/redis/rabbitmq/audit-postgres/toxiproxy + наблюдаемость
+├── compose.yaml             # 14 сервисов: postgres/keycloak/redis/rabbitmq/audit-postgres/toxiproxy + наблюдаемость + jenkins
 ├── .env.example             # DB_*, KC_*, GPU_*_CLIENT_SECRET
 ├── report.md                # внутренние заметки по лабам 2, 3, 5, 6, 7
 ├── contracts/repair-events-asyncapi.yaml  # контракт события repair.request.created.v1 (лаба 10)
