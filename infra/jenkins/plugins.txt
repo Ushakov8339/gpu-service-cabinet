@@ -1,0 +1,4 @@
+# Плагины Jenkins, которые ставятся в образ (jenkins-plugin-cli)
+workflow-aggregator
+git
+junit
