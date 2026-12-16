@@ -1,0 +1,31 @@
+# syntax=docker/dockerfile:1
+# Универсальный multi-stage Dockerfile для всех Spring Boot сервисов проекта.
+# Какой модуль собирать — задаёт build-arg SERVICE (см. compose.yaml → services.*.build.args).
+
+ARG SERVICE
+
+# --- стадия сборки: Maven + JDK 21 ---
+FROM maven:3.9-eclipse-temurin-21 AS build
+ARG SERVICE
+WORKDIR /src
+
+# Копируем pom'ы и исходники модулей (target/, .git, runtime-logs отсечены .dockerignore)
+COPY pom.xml ./
+COPY events-contract/ events-contract/
+COPY gpu-service/ gpu-service/
+COPY billing-service/ billing-service/
+COPY gateway-service/ gateway-service/
+COPY audit-service/ audit-service/
+
+# Собираем только нужный модуль и его зависимости (events-contract);
+# кэш Maven (~/.m2) живёт между сборками — зависимости не качаются заново
+RUN --mount=type=cache,target=/root/.m2 \
+    mvn -B -ntp -pl ${SERVICE} -am clean package -DskipTests
+
+# --- стадия запуска: только JRE ---
+FROM eclipse-temurin:21-jre-alpine
+ARG SERVICE
+WORKDIR /app
+# Spring Boot fat-jar (в target лежат *.jar и *.jar.original — берём *.jar)
+COPY --from=build /src/${SERVICE}/target/*.jar app.jar
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

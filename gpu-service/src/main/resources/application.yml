@@ -78,17 +78,6 @@ app:
     enabled: true
     fixed-delay: 1000
 
----
-# Демонстрация сетевого сбоя (лаба 8): трафик в billing идет через Toxiproxy.
-spring:
-  config:
-    activate:
-      on-profile: network-fault
-
-app:
-  billing:
-    base-url: ${BILLING_URL:http://localhost:18083}
-
 management:
   server:
     port: ${MANAGEMENT_PORT:9080}
@@ -144,3 +133,14 @@ logging:
   include-application-name: false
   pattern:
     correlation: "[${spring.application.name:},trace_id=%X{traceId:-},span_id=%X{spanId:-},request_id=%X{requestId:-}] "
+
+---
+# Демонстрация сетевого сбоя (лаба 8): трафик в billing идет через Toxiproxy.
+spring:
+  config:
+    activate:
+      on-profile: network-fault
+
+app:
+  billing:
+    base-url: ${BILLING_URL:http://localhost:18083}
